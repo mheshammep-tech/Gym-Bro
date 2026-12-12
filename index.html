@@ -47,10 +47,12 @@ main{padding:10px 12px 40px;max-width:640px;margin:0 auto}
 .delta.down{color:var(--danger)}
 .delta.same{color:var(--muted)}
 .setrow{display:grid;grid-template-columns:16px 1fr 1fr 46px 36px;gap:7px;align-items:center;margin-bottom:7px}
+.setrow.bw{grid-template-columns:16px 1fr 46px 36px}
 .sn{font-size:12px;font-weight:700;color:var(--muted);text-align:center}
-input.w,input.r{width:100%;min-width:0;height:44px;padding:0 4px;text-align:center;background:var(--card2);border:1px solid var(--line);border-radius:9px;color:var(--text);font:inherit;font-size:17px;font-weight:700;-webkit-appearance:none;appearance:none}
+input.w,input.r,select.w{width:100%;min-width:0;height:44px;padding:0 4px;text-align:center;background:var(--card2);border:1px solid var(--line);border-radius:9px;color:var(--text);font:inherit;font-size:17px;font-weight:700;-webkit-appearance:none;appearance:none}
+select.w{text-align-last:center;background-image:none;padding:0}
 input.w::placeholder,input.r::placeholder{color:#4d5566;font-weight:600;font-size:13px}
-input.w:focus,input.r:focus{outline:none;border-color:var(--accent);background:#1d222b}
+input.w:focus,input.r:focus,select.w:focus{outline:none;border-color:var(--accent);background:#1d222b}
 input::-webkit-outer-spin-button,input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
 .rir{height:44px;padding:0;border-radius:9px;background:var(--card2);border:1px solid var(--line);color:var(--muted);font:inherit;font-size:12px;font-weight:800}
 .tick{height:44px;width:36px;padding:0;border-radius:9px;background:transparent;border:1px solid var(--line);color:#4d5566;font:inherit;font-size:16px;font-weight:800;display:flex;align-items:center;justify-content:center}
@@ -96,6 +98,9 @@ var DEFAULT_PROGRAM=[
  {day:'Legs',exercises:[{n:'Leg press',s:3},{n:'Hip thrust light or glute bridge',s:2},{n:'Leg curl',s:2},{n:'Leg extension',s:2},{n:'Seated calf raise',s:2},{n:'Dead bug',s:2,r:'6-10/side'}]},
  {day:'Upper',exercises:[{n:'Incline bench press (machine)',s:3},{n:'Seated cable row',s:3},{n:'Cable lat pulldown',s:2},{n:'Cable lateral raise',s:2},{n:'Biceps curl',s:2},{n:'Cable triceps rope',s:2},{n:'Side plank from the knees',s:2,r:'15-30s/side'}]}
 ];
+
+var UNITS={'Incline bench press (machine)':'plates','Barbell bench press':'kg','Bench flys (machine)':'plates','Shoulder press neutral grip (machine)':'plates','Cable lateral raise':'plates','Cable triceps rope':'plates','Cable triceps overhead':'plates','Cable lat pulldown':'plates','Chest-supported dumbbell row':'kg','Face pull or Rear delt fly':'plates','Dumbbell biceps curl':'kg','Leg press':'plates','Hip thrust light or glute bridge':'kg','Leg curl':'plates','Leg extension':'plates','Seated calf raise':'plates','Dead bug':'bw','Seated cable row':'plates','Biceps curl':'kg','Side plank from the knees':'bw'};
+DEFAULT_PROGRAM.forEach(function(d){d.exercises.forEach(function(x){x.u=UNITS[x.n]||'kg'})});
 var REPS='8-12';
 var CFG_KEY='gym.cfg', ENT_KEY='gym.entries', QUE_KEY='gym.queue', OPEN_KEY='gym.open';
 var DATA_REPO='mheshammep-tech/gym-data';
@@ -155,7 +160,7 @@ function adopt(data){
         if(!x)return;
         var nm=String(x.n||x.name||'').trim(),st=parseInt(x.s||x.sets,10);
         if(!nm||!(st>0))return;
-        var o={n:nm,s:st};var rp=String(x.r||x.reps||'').trim();if(rp)o.r=rp;ex.push(o);
+        var o={n:nm,s:st,u:String(x.u||UNITS[nm]||'kg')};var rp=String(x.r||x.reps||'').trim();if(rp)o.r=rp;ex.push(o);
       });
       if(ex.length)p.push({day:String(d.day),exercises:ex});
     });
@@ -257,15 +262,41 @@ function render(){
 }
 var renderTimer=null;
 function scheduleRender(){clearTimeout(renderTimer);renderTimer=setTimeout(function(){if(isEditing())scheduleRender();else render()},400)}
+function weightOptions(sel,unit){
+  var out='<option value=""'+(sel?'':' selected')+'>\u2014</option>';
+  var found=false,n=Number(sel),i,v;
+  if(unit==='plates'){
+    for(i=1;i<=40;i++){
+      v=String(i);
+      if(sel&&n===i){found=true;out+='<option value="'+v+'" selected>'+v+'</option>'}
+      else out+='<option value="'+v+'">'+v+'</option>';
+    }
+  } else {
+    for(i=2.5;i<=200.001;i+=2.5){
+      v=String(Math.round(i*10)/10);
+      if(sel&&Math.abs(n-i)<0.001){found=true;out+='<option value="'+v+'" selected>'+v+'</option>'}
+      else out+='<option value="'+v+'">'+v+'</option>';
+    }
+  }
+  if(sel&&!found)out+='<option value="'+sel+'" selected>'+sel+'</option>';
+  return out;
+}
+function unitFor(dayName,exName){
+  var d=dayOf(dayName);
+  if(d)for(var i=0;i<d.exercises.length;i++)if(d.exercises[i].n===exName)return d.exercises[i].u||UNITS[exName]||'kg';
+  return UNITS[exName]||'kg';
+}
 function exHtml(dayName,ex,idx){
+  var unit=ex.u||UNITS[ex.n]||'kg';
   var info=lastInfo(dayName,ex.n),lastH='';
   if(info){
     var d=info.delta,cls=d===null?'':(d>0?'up':(d<0?'down':'same'));
     var ar=d===null?'':(d>0?'\u2191':(d<0?'\u2193':'='));
     var dv=d===null?'':String(Math.abs(d)%1===0?Math.abs(d).toFixed(0):Math.abs(d).toFixed(1));
-    lastH='<span class="last"><span class="v">'+fmtKg(info.w)+'</span><span class="u">kg</span>'+(d===null?'':'<span class="delta '+cls+'">'+ar+dv+'</span>')+'</span>';
+    lastH='<span class="last"><span class="v">'+fmtKg(info.w)+'</span>'+(d===null?'':'<span class="delta '+cls+'">'+ar+dv+'</span>')+'</span>';
   }
-  var h='<div class="ex"><div class="exhead"><span class="exname">'+esc(ex.n)+'<span class="tgt">'+esc(ex.r||REPS)+'</span></span>'+lastH+'</div>';
+  var tgt=(ex.r||REPS)+(unit==='bw'?'':' \u00b7 '+unit);
+  var h='<div class="ex"><div class="exhead"><span class="exname">'+esc(ex.n)+'<span class="tgt">'+esc(tgt)+'</span></span>'+lastH+'</div>';
   for(var s=1;s<=ex.s;s++){
     var e=entryFor(dayName,ex.n,s);
     var saved='0';
@@ -273,11 +304,11 @@ function exHtml(dayName,ex,idx){
     var dr=(idx===0&&s===ex.s)?'0':'1';
     var rir=e&&e.rir!==''?e.rir:dr;
     var k=dayName+'|'+ex.n+'|'+s;
-    h+='<div class="setrow"><span class="sn">'+s+'</span>'+
-      '<input class="w" id="w-'+esc(k)+'" data-k="'+esc(k)+'" data-f="w" inputmode="decimal" autocomplete="off" placeholder="kg" value="'+(e?fmtKg(e.weight):'')+'">'+
+    var wField=unit==='bw'?'':'<select class="w" id="w-'+esc(k)+'" data-k="'+esc(k)+'" data-f="w">'+weightOptions(e&&e.weight>0?fmtKg(e.weight):'',unit)+'</select>';
+    h+='<div class="setrow'+(unit==='bw'?' bw':'')+'"><span class="sn">'+s+'</span>'+wField+
       '<input class="r" id="r-'+esc(k)+'" data-k="'+esc(k)+'" data-f="r" inputmode="numeric" autocomplete="off" placeholder="reps" value="'+(e?e.reps:'')+'">'+
       '<button class="rir" data-k="'+esc(k)+'" data-rir="'+esc(String(rir))+'">RIR '+esc(String(rir))+'</button>'+
-      '<button class="tick" data-k="'+esc(k)+'" data-saved="'+saved+'">'+(saved==='0'?'':'\u2713')+'</button></div>';
+      '<button class="tick" data-k="'+esc(k)+'" data-saved="'+saved+'">'+(saved==='0'?'':'✓')+'</button></div>';
   }
   return h+'</div>';
 }
@@ -290,11 +321,16 @@ function paint(state){
 
 /* ---------- input ---------- */
 function commit(key){
-  var p=key.split('|'),wEl=document.getElementById('w-'+key),rEl=document.getElementById('r-'+key);
-  if(!wEl||!rEl)return;
-  var w=num(wEl.value),r=parseInt(String(rEl.value).replace(/[^0-9]/g,''),10);
+  var p=key.split('|'),rEl=document.getElementById('r-'+key),wEl=document.getElementById('w-'+key);
+  if(!rEl)return;
+  var unit=unitFor(p[0],p[1]);
+  var w=unit==='bw'?0:(wEl?num(wEl.value):null);
+  var r=parseInt(String(rEl.value).replace(/[^0-9]/g,''),10);
   var tick=document.querySelector('.tick[data-k="'+key.replace(/["\\]/g,'\\$&')+'"]');
-  if(w===null||w<=0||!isFinite(r)||r<=0){if(tick){tick.setAttribute('data-saved','0');tick.textContent=''};return}
+  if((unit!=='bw'&&(w===null||w<=0))||!isFinite(r)||r<=0){
+    if(tick){tick.setAttribute('data-saved','0');tick.textContent=''}
+    return;
+  }
   var rirEl=document.querySelector('.rir[data-k="'+key.replace(/["\\]/g,'\\$&')+'"]');
   var full=today()+'|'+key;
   var en={id:(entries[full]&&entries[full].id)||uid(),date:today(),day:p[0],exercise:p[1],set:parseInt(p[2],10),weight:w,reps:r,rir:rirEl?rirEl.getAttribute('data-rir'):'1',loggedAt:new Date().toISOString()};
@@ -335,8 +371,8 @@ document.addEventListener('change',function(ev){
   if(!el||!el.getAttribute)return;
   var f=el.getAttribute('data-f');
   if(f!=='w'&&f!=='r')return;
-  var k=el.getAttribute('data-k'),w=document.getElementById('w-'+k),r=document.getElementById('r-'+k);
-  if(w&&r&&w.value.trim()&&r.value.trim())commit(k);
+  var k=el.getAttribute('data-k'),r=document.getElementById('r-'+k);
+  if(r&&r.value.trim())commit(k);
 });
 
 /* ---------- settings ---------- */
