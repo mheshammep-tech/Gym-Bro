@@ -48,6 +48,18 @@ main{padding:10px 12px 40px;max-width:640px;margin:0 auto}
 .delta.same{color:var(--muted)}
 .setrow{display:grid;grid-template-columns:16px 1fr 1fr 46px 36px;gap:7px;align-items:center;margin-bottom:7px}
 .setrow.bw{grid-template-columns:16px 1fr 46px 36px}
+.pgroup{font-size:11px;font-weight:800;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);padding:2px 4px 6px}
+.prow{display:grid;grid-template-columns:1fr auto 46px;gap:8px;align-items:baseline;padding:8px 4px;border-top:1px solid var(--line)}
+.prow:first-of-type{border-top:0}
+.pn{font-size:13.5px;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pv{font-size:14.5px;font-weight:800}
+.brow{display:grid;grid-template-columns:1fr 92px 36px;gap:7px;align-items:center;padding:9px 4px 0}
+.brow .tick{height:40px}
+.bn{font-size:13.5px;font-weight:600}
+input.bv{width:100%;min-width:0;height:40px;padding:0 4px;text-align:center;background:var(--card2);border:1px solid var(--line);border-radius:9px;color:var(--text);font:inherit;font-size:16px;font-weight:700;-webkit-appearance:none;appearance:none}
+input.bv::placeholder{color:#4d5566;font-weight:600}
+input.bv:focus{outline:none;border-color:var(--accent);background:#1d222b}
+.bmeta{grid-column:1/4;font-size:11.5px;color:var(--muted);font-weight:600;padding:4px 4px 9px}
 .sn{font-size:12px;font-weight:700;color:var(--muted);text-align:center}
 input.w,input.r,select.w{width:100%;min-width:0;height:44px;padding:0 4px;text-align:center;background:var(--card2);border:1px solid var(--line);border-radius:9px;color:var(--text);font:inherit;font-size:17px;font-weight:700;-webkit-appearance:none;appearance:none}
 select.w{text-align-last:center;background-image:none;padding:0}
@@ -102,17 +114,19 @@ var DEFAULT_PROGRAM=[
 var UNITS={'Incline dumbbell press':'kg','Incline bench press (machine)':'plates','Barbell bench press':'kg','Bench flys (machine)':'plates','Shoulder press neutral grip (machine)':'plates','Cable lateral raise':'plates','Cable triceps rope':'plates','Cable triceps overhead':'plates','Cable lat pulldown':'plates','Chest-supported dumbbell row':'kg','Face pull or Rear delt fly':'plates','Dumbbell biceps curl':'kg','Leg press':'plates','Hip thrust light or glute bridge':'kg','Leg curl':'plates','Leg extension':'plates','Seated calf raise':'plates','Dead bug':'bw','Seated cable row':'plates','Biceps curl':'kg','Side plank from the knees':'bw'};
 DEFAULT_PROGRAM.forEach(function(d){d.exercises.forEach(function(x){x.u=UNITS[x.n]||'kg'})});
 var REPS='8-12';
-var PROGRAM_VERSION=2;
+var PROGRAM_VERSION=3;
 var TAGS={'Incline dumbbell press':'kg / hand','Chest-supported dumbbell row':'kg / hand','Dumbbell biceps curl':'kg / hand','Barbell bench press':'kg total','Hip thrust light or glute bridge':'kg total'};
-var CFG_KEY='gym.cfg', ENT_KEY='gym.entries', QUE_KEY='gym.queue', OPEN_KEY='gym.open';
+var CFG_KEY='gym.cfg', ENT_KEY='gym.entries', QUE_KEY='gym.queue', OPEN_KEY='gym.open', BODY_KEY='gym.body', PBODY_KEY='gym.pbody';
 var DATA_REPO='mheshammep-tech/gym-data';
 var cfg={repo:DATA_REPO,path:'data.json',token:''};
 var program=DEFAULT_PROGRAM, entries={}, queue=[], openDay=null, syncing=false, lastErr='';
+var body={}, pendingBody={};
+var BODY=[['weight','Weight'],['fat','Fat %'],['muscle','Muscle']];
 
 /* ---------- storage ---------- */
 function lsGet(k,d){try{var v=localStorage.getItem(k);return v?JSON.parse(v):d}catch(e){return d}}
 function lsSet(k,v){try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}}
-function persist(){lsSet(ENT_KEY,entries);lsSet(QUE_KEY,queue)}
+function persist(){lsSet(ENT_KEY,entries);lsSet(QUE_KEY,queue);lsSet(BODY_KEY,body);lsSet(PBODY_KEY,pendingBody)}
 
 /* ---------- helpers ---------- */
 function today(){var d=new Date();return d.getFullYear()+'-'+('0'+(d.getMonth()+1)).slice(-2)+'-'+('0'+d.getDate()).slice(-2)}
@@ -169,6 +183,10 @@ function adopt(data){
   var e={},src=data.entries||{};
   Object.keys(src).forEach(function(k){var v=normEntry(src[k]||{});if(v.date&&v.exercise)e[keyOf(v)]=v});
   entries=migrate(e).entries;
+  var b={},sb=data.body||{};
+  Object.keys(sb).forEach(function(d){if(sb[d]&&typeof sb[d]==='object')b[d]=sb[d]});
+  Object.keys(pendingBody).forEach(function(d){b[d]=pendingBody[d]});
+  body=b;
   if(Array.isArray(data.program)&&data.program.length){
     var p=[];data.program.forEach(function(d){
       if(!d||!d.day||!Array.isArray(d.exercises))return;
@@ -196,17 +214,21 @@ function sync(){
       var base=rem.data||seed();
       var basePv=Number(base.programVersion||0);
       var needPv=basePv<PROGRAM_VERSION;
-      var merged={version:1,programVersion:Math.max(PROGRAM_VERSION,basePv),updatedAt:new Date().toISOString(),program:needPv?program:((base.program&&base.program.length)?base.program:program),entries:{}};
+      var merged={version:1,programVersion:Math.max(PROGRAM_VERSION,basePv),updatedAt:new Date().toISOString(),program:needPv?program:((base.program&&base.program.length)?base.program:program),entries:{},body:{}};
+      var sb=base.body||{};
+      Object.keys(sb).forEach(function(d){if(sb[d]&&typeof sb[d]==='object')merged.body[d]=sb[d]});
+      var pbKeys=Object.keys(pendingBody);
+      pbKeys.forEach(function(d){merged.body[d]=pendingBody[d]});
       var src=base.entries||{};
       Object.keys(src).forEach(function(k){merged.entries[k]=normEntry(src[k]||{})});
       var mg=migrate(merged.entries);
       merged.entries=mg.entries;
-      if(!queue.length&&!needPv&&!mg.changed&&rem.sha){
+      if(!queue.length&&!needPv&&!mg.changed&&!pbKeys.length&&rem.sha){
         adopt(base);
         return true;
       }
       queue.forEach(function(q){var v=normEntry(q);merged.entries[keyOf(v)]=v});
-      return writeRemote(merged,rem.sha||null).then(function(){queue=[];adopt(merged);persist();return true});
+      return writeRemote(merged,rem.sha||null).then(function(){queue=[];pendingBody={};adopt(merged);persist();return true});
     }).catch(function(err){
       lastErr=String(err&&err.message||err);
       if(tries<3)return attempt();
@@ -249,6 +271,78 @@ function exDoneToday(dayName,exName){
   return n>0;
 }
 
+/* ---------- progress ---------- */
+function shortDate(d){var p=String(d).split('-');return p.length===3?(p[2]+'-'+p[1]):String(d)}
+function sessionTop(dayName,exName){
+  var byDate={};
+  Object.keys(entries).forEach(function(k){
+    var e=entries[k];
+    if(e.day!==dayName||e.exercise!==exName)return;
+    var w=Number(e.weight)||0,r=Number(e.reps)||0;
+    var cur=byDate[e.date];
+    if(!cur||w>cur.w||(w===cur.w&&r>cur.r))byDate[e.date]={date:e.date,w:w,r:r};
+  });
+  return Object.keys(byDate).sort().reverse().map(function(d){return byDate[d]});
+}
+function bodyInfo(m){
+  var dates=Object.keys(body).filter(function(d){return body[d]&&body[d][m]!=null&&body[d][m]!==''}).sort().reverse();
+  if(!dates.length)return null;
+  var last=dates[0],prev=dates[1];
+  var v=Number(body[last][m]);
+  var d=prev!=null?Math.round((v-Number(body[prev][m]))*10)/10:null;
+  return {date:last,value:v,delta:d};
+}
+function deltaHtml(d){
+  if(d==null||!isFinite(d))return '<span></span>';
+  var cls=d>0?'up':(d<0?'down':'same');
+  var ar=d>0?'\u2191':(d<0?'\u2193':'=');
+  var v=Math.abs(d)%1===0?Math.abs(d).toFixed(0):Math.abs(d).toFixed(1);
+  return '<span class="delta '+cls+'">'+ar+v+'</span>';
+}
+function progressHtml(){
+  var h='<div class="ex"><div class="pgroup">Body</div>';
+  BODY.forEach(function(m){
+    var info=bodyInfo(m[0]),t=today(),cur=body[t]&&body[t][m[0]]!=null?body[t][m[0]]:'';
+    var saved='0';
+    if(pendingBody[t]&&pendingBody[t][m[0]]!=null)saved='queued';
+    else if(cur!=='')saved='1';
+    var meta=info?(fmtKg(info.value)+(info.delta!=null?'  '+deltaHtml(info.delta):'')+'  <span style="opacity:.75">'+shortDate(info.date)+'</span>'):'\u2014';
+    h+='<div class="brow"><span class="bn">'+m[1]+'</span>'+
+      '<input class="bv" id="b-'+m[0]+'" data-b="'+m[0]+'" inputmode="decimal" autocomplete="off" placeholder="\u2014" value="'+esc(String(cur))+'">'+
+      '<button class="tick" data-bt="'+m[0]+'" data-saved="'+saved+'">'+(saved==='0'?'':'✓')+'</button></div>'+
+      '<div class="bmeta">'+meta+'</div>';
+  });
+  h+='</div>';
+  program.forEach(function(d){
+    var rows='';
+    d.exercises.forEach(function(ex){
+      var s2=sessionTop(d.day,ex.n);
+      if(!s2.length)return;
+      var last=s2[0],prev=s2[1];
+      var val=last.w>0?(fmtKg(last.w)+' \u00d7 '+last.r):String(last.r);
+      var dlt=null;
+      if(prev)dlt=last.w>0?(last.w-prev.w):(last.r-prev.r);
+      rows+='<div class="prow"><span class="pn">'+esc(ex.n)+'</span><span class="pv">'+esc(val)+'</span>'+deltaHtml(dlt)+'</div>';
+    });
+    if(rows)h+='<div class="ex"><div class="pgroup">'+esc(d.day)+'</div>'+rows+'</div>';
+  });
+  return h;
+}
+function saveBody(m,raw){
+  var v=num(raw);
+  if(v===null||v<0)return;
+  var t=today();
+  if(!body[t])body[t]={};
+  body[t][m]=v;
+  body[t].loggedAt=new Date().toISOString();
+  if(!pendingBody[t])pendingBody[t]={};
+  pendingBody[t][m]=v;
+  pendingBody[t].loggedAt=body[t].loggedAt;
+  persist();
+  paint(cfg.repo&&cfg.token?'pending':'off');
+  if(cfg.repo&&cfg.token)syncSoon(1200);
+}
+
 /* ---------- render ---------- */
 function defaultOpenDay(){
   var t=today(),best=null,todayDay=null;
@@ -278,6 +372,11 @@ function render(){
     }
     html+='</section>';
   });
+  var pOpen=openDay==='Progress',nEx=0;
+  program.forEach(function(d){d.exercises.forEach(function(ex){if(sessionTop(d.day,ex.n).length)nEx++})});
+  html+='<section class="day'+(pOpen?' open':'')+'" data-day="Progress">'+
+    '<button class="dayhead" data-toggle="Progress"><span>Progress</span><span class="meta"><span>'+nEx+'</span><span class="chev"></span></span></button>'+
+    (pOpen?'<div class="body">'+progressHtml()+'</div>':'')+'</section>';
   document.getElementById('days').innerHTML=html;
   paint(queue.length?'pending':(cfg.repo&&cfg.token?'ok':'off'));
 }
@@ -386,11 +485,15 @@ document.addEventListener('click',function(ev){
   }
   var tk=t.closest&&t.closest('.tick');
   if(tk){commit(tk.getAttribute('data-k'));return}
+  var bt=t.closest&&t.closest('[data-bt]');
+  if(bt){var bm=bt.getAttribute('data-bt'),bi=document.getElementById('b-'+bm);if(bi&&String(bi.value).trim()!==''){saveBody(bm,bi.value);bt.setAttribute('data-saved','queued');bt.textContent='\u2713';render()}return}
   if(t.closest&&t.closest('#sync')){sync();return}
 });
 document.addEventListener('change',function(ev){
   var el=ev.target;
   if(!el||!el.getAttribute)return;
+  var fb=el.getAttribute('data-b');
+  if(fb){if(String(el.value).trim()!==''){saveBody(fb,el.value);scheduleRender()}return}
   var f=el.getAttribute('data-f');
   if(f!=='w'&&f!=='r')return;
   var k=el.getAttribute('data-k'),r=document.getElementById('r-'+k);
@@ -427,8 +530,10 @@ function boot(){
   entries=bootMig.entries;
   if(bootMig.changed)lsSet(ENT_KEY,entries);
   queue=lsGet(QUE_KEY,[])||[];
+  body=lsGet(BODY_KEY,{})||{};
+  pendingBody=lsGet(PBODY_KEY,{})||{};
   openDay=lsGet(OPEN_KEY,null);
-  if(!openDay||!dayOf(openDay))openDay=defaultOpenDay();
+  if(!openDay||(openDay!=='Progress'&&!dayOf(openDay)))openDay=defaultOpenDay();
   render();
   paint(cfg.repo&&cfg.token?(queue.length?'pending':'ok'):'off');
   if(cfg.repo&&cfg.token)sync();
